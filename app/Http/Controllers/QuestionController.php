@@ -7,7 +7,6 @@ use App\Models\Subject;
 use App\Models\Tag;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Cache;
 
 class QuestionController extends Controller
 {
@@ -114,16 +113,10 @@ class QuestionController extends Controller
         return view('questions.show', compact('question', 'userQuestionVote', 'answerVotes', 'isBookmarked'));
     }
 
-    public static function bustQuestionCache(int $id): void
-    {
-        Cache::forget("question.show.{$id}");
-    }
-
     // only the question author can delete their own question
     public function destroy(Question $question)
     {
         abort_unless(Auth::id() === $question->user_id, 403);
-        self::bustQuestionCache($question->id);
         $question->delete();
         return redirect()->route('questions.index')->with('success', 'Question deleted.');
     }

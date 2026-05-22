@@ -1,9 +1,7 @@
 <x-layouts.synapse :title="'Edit: ' . $article->title . ' — Synapse'">
 
 <div class="max-w-4xl mx-auto px-4 py-8"
-     x-data="articleEditor({{ json_encode($article->content) }})"
-     x-init="init()"
-     @destroy.document="destroy()">
+     x-data="articleEditor({{ Js::from($article->content) }})">
 
     <form method="POST" action="{{ route('articles.update', $article->slug) }}" id="article-form">
         @csrf
@@ -82,8 +80,8 @@
                         </div>
                     </div>
 
-                    <div x-ref="editorEl" class="min-h-[400px] prose prose-ink dark:prose-invert max-w-none [&_.ProseMirror]:outline-none [&_.ProseMirror]:min-h-[400px]"></div>
-                    <textarea id="content-input" name="content" class="sr-only" :value="content">{{ old('content', $article->content) }}</textarea>
+                    <div x-ref="editorEl" class="min-h-[400px] prose prose-ink dark:prose-invert max-w-none [&_.ProseMirror]:outline-none [&_.ProseMirror]:min-h-[400px] [&_.ProseMirror]:p-0"></div>
+                    <textarea id="content-input" name="content" class="hidden">{{ old('content', $article->content) }}</textarea>
                 </div>
             </div>
 
@@ -125,11 +123,37 @@
 </div>
 
 <style>
+.ProseMirror p.is-empty::before,
+.ProseMirror h1.is-empty::before,
+.ProseMirror h2.is-empty::before,
+.ProseMirror h3.is-empty::before {
+    content: attr(data-placeholder);
+    float: left;
+    color: #9ca3af;
+    pointer-events: none;
+    height: 0;
+}
 .ProseMirror:focus { outline: none; }
-.ProseMirror code { background:#f1f3f5; padding:.1em .3em; border-radius:4px; font-size:.9em; }
-.dark .ProseMirror code { background:#2d3748; }
-.ProseMirror pre { background:#1e1e2e; color:#cdd6f4; padding:1rem; border-radius:8px; overflow-x:auto; }
-.ProseMirror blockquote { border-left:3px solid #e2e8f0; padding-left:1rem; color:#64748b; font-style:italic; }
+.ProseMirror { min-height: 400px; }
+.ProseMirror p { margin: 0.5rem 0; }
+.ProseMirror h1 { font-size: 1.75rem; font-weight: 700; margin: 1rem 0 0.5rem; }
+.ProseMirror h2 { font-size: 1.4rem;  font-weight: 700; margin: 1rem 0 0.5rem; }
+.ProseMirror h3 { font-size: 1.15rem; font-weight: 600; margin: 0.75rem 0 0.5rem; }
+.ProseMirror strong { font-weight: 700; }
+.ProseMirror em { font-style: italic; }
+.ProseMirror s  { text-decoration: line-through; }
+.ProseMirror code { background: #f1f3f5; padding: 0.1em 0.35em; border-radius: 4px; font-size: 0.875em; font-family: monospace; }
+.dark .ProseMirror code { background: #2d3748; color: #e2e8f0; }
+.ProseMirror pre { background: #1e1e2e; color: #cdd6f4; padding: 1rem; border-radius: 8px; overflow-x: auto; margin: 0.75rem 0; }
+.ProseMirror pre code { background: transparent; padding: 0; }
+.ProseMirror blockquote { border-left: 3px solid #d1d5db; padding-left: 1rem; color: #6b7280; font-style: italic; margin: 0.75rem 0; }
+.ProseMirror ul { list-style: disc; padding-left: 1.5rem; margin: 0.5rem 0; }
+.ProseMirror ol { list-style: decimal; padding-left: 1.5rem; margin: 0.5rem 0; }
+.ProseMirror li { margin: 0.25rem 0; }
+.ProseMirror a { color: #1e3a5f; text-decoration: underline; }
+.dark .ProseMirror { color: #e2e8f0; }
+.dark .ProseMirror a { color: #93c5fd; }
+.dark .ProseMirror blockquote { border-color: #4b5563; color: #9ca3af; }
 </style>
 
 </x-layouts.synapse>

@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use App\Auth\CachedUserProvider;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
@@ -84,11 +83,6 @@ class User extends Authenticatable
 
     public function isAdmin(): bool { return $this->role === 'admin'; }
 
-    // bust the auth cache for this user — call after any update to the users row
-    public function bustAuthCache(): void
-    {
-        CachedUserProvider::bust($this->id);
-    }
 
     // generates a unique username from the user's display name by stripping special chars and appending a number if needed
     public static function generateUsername(string $name): string

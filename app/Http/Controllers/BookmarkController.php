@@ -17,9 +17,17 @@ class BookmarkController extends Controller
     public function index()
     {
         $bookmarks = Auth::user()->bookmarks()
-            ->with('bookmarkable')
+            ->with(['bookmarkable' => function ($morphTo) {
+                $morphTo->morphWith([
+                    Article::class  => ['user', 'subject'],
+                    Question::class => ['user', 'subject'],
+                    Document::class => ['user', 'subject'],
+                ]);
+            }])
             ->latest()
             ->get()
+            // Filter out orphaned bookmarks (content was deleted)
+            ->filter(fn ($b) => $b->bookmarkable !== null)
             ->groupBy(fn ($b) => class_basename($b->bookmarkable_type));
 
         return view('bookmarks.index', compact('bookmarks'));

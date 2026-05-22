@@ -23,7 +23,7 @@
                     <a href="{{ route('profile.show', $person->username ?? $person->id) }}" class="block font-semibold text-sm text-ink-900 dark:text-ink-100 hover:text-navy dark:hover:text-sky-400 truncate transition-colors">
                         {{ $person->name }}
                     </a>
-                    <p class="text-xs text-ink-400">@{{ $person->username }}</p>
+                    <p class="text-xs text-ink-400">{{ '@' . $person->username }}</p>
                 </div>
             </div>
 

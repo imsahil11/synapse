@@ -72,7 +72,7 @@ class AdminController extends Controller
     {
         $request->validate(['role' => ['required', 'in:admin,moderator,user']]);
         $user->update(['role' => $request->role]);
-        $user->bustAuthCache();
+
         return back()->with('success', "Role updated to {$request->role}.");
     }
 

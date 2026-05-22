@@ -66,6 +66,7 @@ class UserProfileController extends Controller
         $validated = $request->validate([
             'name'       => ['required', 'string', 'max:100'],
             'username'   => ['required', 'string', 'min:3', 'max:30', 'regex:/^[a-zA-Z0-9_\.]+$/', Rule::unique('users', 'username')->ignore($user->id), Rule::notIn(self::RESERVED_USERNAMES)],
+            'email'      => ['nullable', 'string', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
             'bio'        => ['nullable', 'string', 'max:500'],
             'year'       => ['nullable', 'in:1st,2nd,3rd,4th,Faculty,Alumni'],
             'department' => ['nullable', 'string', 'max:100'],
@@ -93,8 +94,15 @@ class UserProfileController extends Controller
         // normalize username to lowercase for consistency
         $validated['username'] = strtolower($validated['username']);
 
+        // if email changed, require re-verification
+        if (isset($validated['email']) && $validated['email'] !== $user->email) {
+            $validated['email_verified_at'] = null;
+        } elseif (!isset($validated['email'])) {
+            unset($validated['email']); // don't touch email if not sent
+        }
+
         $user->update($validated);
-        $user->bustAuthCache();
+
 
         return back()->with('success', 'Profile updated!');
     }
@@ -112,7 +120,7 @@ class UserProfileController extends Controller
         }
 
         $user->update(['avatar' => null]);
-        $user->bustAuthCache();
+
 
         return back()->with('success', 'Profile picture removed.');
     }

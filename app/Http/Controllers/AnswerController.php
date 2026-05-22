@@ -34,8 +34,6 @@ class AnswerController extends Controller
             ]);
         }
 
-        QuestionController::bustQuestionCache($question->id);
-
         return redirect()->route('questions.show', $question->id)
             ->with('success', 'Answer posted!')
             ->withFragment('answer-' . $answer->id);
@@ -81,8 +79,6 @@ class AnswerController extends Controller
             }
         }
 
-        QuestionController::bustQuestionCache($question->id);
-
         return back()->with('success', 'Answer acceptance updated.');
     }
 
@@ -91,7 +87,6 @@ class AnswerController extends Controller
     {
         abort_unless(Auth::id() === $answer->user_id, 403);
         $question = $answer->question;
-        QuestionController::bustQuestionCache($question->id);
         $answer->delete();
         return redirect()->route('questions.show', $question->id)
             ->with('success', 'Answer deleted.');

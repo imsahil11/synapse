@@ -22,8 +22,8 @@
                      }
                      const prev = this.vote;
                      this.vote  = (prev === val) ? null : val;
-                     this.count = {{ $article->vote_count }} + (this.vote === 1 ? 1 : this.vote === -1 ? -1 : 0)
-                                  - (prev === 1 ? 1 : prev === -1 ? -1 : 0);
+                     this.count += (this.vote === 1 ? 1 : this.vote === -1 ? -1 : 0)
+                                   - (prev === 1 ? 1 : prev === -1 ? -1 : 0);
                      await fetch('/votes', {
                          method: 'POST',
                          headers: {'Content-Type':'application/json','X-CSRF-TOKEN':'{{ csrf_token() }}'},
@@ -44,14 +44,16 @@
             </button>
             <div class="w-px h-6 bg-ink-200 dark:bg-ink-700 my-1"></div>
             {{-- Bookmark toggle button — state is seeded from PHP then managed by Alpine --}}
-            <div x-data="{ saved: {{ $isBookmarked ? 'true' : 'false' }} }">
+            <div x-data="{ saved: {{ $isBookmarked ? 'true' : 'false' }}, busy: false }">
                 <button @click="
                     @auth
+                        if (busy) return;
+                        busy = true;
                         fetch('{{ route('bookmarks.toggle') }}', {
                             method: 'POST',
-                            headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': '{{ csrf_token() }}' },
+                            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': '{{ csrf_token() }}' },
                             body: JSON.stringify({ bookmarkable_type: 'article', bookmarkable_id: {{ $article->id }} })
-                        }).then(() => saved = !saved);
+                        }).then(r => r.json()).then(d => { saved = d.bookmarked; }).finally(() => busy = false);
                     @else
                         $dispatch('open-auth', 'login')
                     @endauth

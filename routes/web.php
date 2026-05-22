@@ -9,6 +9,7 @@ use App\Http\Controllers\CommentController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DocumentController;
 use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\PollController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\QuestionController;
 use App\Http\Controllers\SearchController;
@@ -35,9 +36,8 @@ Route::middleware('auth')->group(function () {
     Route::post('/onboarding', [\App\Http\Controllers\OnboardingController::class, 'store'])->name('onboarding.store');
 });
 
-// articles — public read, auth required to write
+// articles — static/create routes MUST come before {slug} wildcard to avoid conflicts
 Route::get('/articles',              [ArticleController::class, 'index'])->name('articles.index');
-Route::get('/articles/{slug}',       [ArticleController::class, 'show'])->name('articles.show');
 Route::middleware('auth')->group(function () {
     Route::get('/articles/create',       [ArticleController::class, 'create'])->name('articles.create');
     Route::post('/articles',             [ArticleController::class, 'store'])->name('articles.store');
@@ -45,10 +45,10 @@ Route::middleware('auth')->group(function () {
     Route::put('/articles/{slug}',       [ArticleController::class, 'update'])->name('articles.update');
     Route::delete('/articles/{slug}',    [ArticleController::class, 'destroy'])->name('articles.destroy');
 });
+Route::get('/articles/{slug}',       [ArticleController::class, 'show'])->name('articles.show');
 
-// Q&A — public read, auth to ask/answer
+// Q&A — static/create routes MUST come before {question} wildcard
 Route::get('/questions',              [QuestionController::class, 'index'])->name('questions.index');
-Route::get('/questions/{question}',   [QuestionController::class, 'show'])->name('questions.show');
 Route::middleware('auth')->group(function () {
     Route::get('/questions/ask',          [QuestionController::class, 'create'])->name('questions.create');
     Route::post('/questions',             [QuestionController::class, 'store'])->name('questions.store');
@@ -58,15 +58,17 @@ Route::middleware('auth')->group(function () {
     Route::post('/questions/{question}/answers/{answer}/accept',    [AnswerController::class, 'accept'])->name('answers.accept');
     Route::delete('/answers/{answer}',                              [AnswerController::class, 'destroy'])->name('answers.destroy');
 });
+Route::get('/questions/{question}',   [QuestionController::class, 'show'])->name('questions.show');
 
-// documents — public read, auth to upload/delete
-Route::get('/documents',             [DocumentController::class, 'index'])->name('documents.index');
-Route::get('/documents/{document}',  [DocumentController::class, 'show'])->name('documents.show');
+// documents — static/upload route MUST come before {document} wildcard
+Route::get('/documents',                          [DocumentController::class, 'index'])->name('documents.index');
 Route::middleware('auth')->group(function () {
-    Route::get('/documents/upload',       [DocumentController::class, 'create'])->name('documents.create');
-    Route::post('/documents',             [DocumentController::class, 'store'])->name('documents.store');
-    Route::delete('/documents/{document}',[DocumentController::class, 'destroy'])->name('documents.destroy');
+    Route::get('/documents/upload',               [DocumentController::class, 'create'])->name('documents.create');
+    Route::post('/documents',                     [DocumentController::class, 'store'])->name('documents.store');
+    Route::delete('/documents/{document}',        [DocumentController::class, 'destroy'])->name('documents.destroy');
 });
+Route::get('/documents/{document}',              [DocumentController::class, 'show'])->name('documents.show');
+Route::get('/documents/{document}/download',     [DocumentController::class, 'download'])->name('documents.download');
 
 // comments and votes (auth only)
 Route::middleware('auth')->group(function () {
@@ -115,6 +117,14 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::patch('/profile',  [ProfileController::class, 'update'])->name('profile.update');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 });
+
+// polls — public read, auth to create/vote
+Route::middleware('auth')->group(function () {
+    Route::get('/polls/create',      [PollController::class, 'create'])->name('polls.create');
+    Route::post('/polls',            [PollController::class, 'store'])->name('polls.store');
+    Route::post('/polls/{poll}/vote',[PollController::class, 'vote'])->name('polls.vote');
+});
+Route::get('/polls/{poll}', [PollController::class, 'show'])->name('polls.show');
 
 // admin panel (auth + admin role)
 Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(function () {

@@ -55,25 +55,12 @@ class CommentController extends Controller
             ]);
         }
 
-        // bust the relevant page cache so the new comment shows immediately
-        match($request->commentable_type) {
-            'article'  => ArticleController::bustArticleCache($model->slug),
-            'question' => QuestionController::bustQuestionCache($model->id),
-            'answer'   => QuestionController::bustQuestionCache($model->question_id),
-        };
-
         return back()->with('success', 'Comment posted.');
     }
 
     public function destroy(Comment $comment)
     {
         abort_unless(Auth::id() === $comment->user_id, 403);
-        // bust cache for whichever page this comment lives on
-        if ($comment->commentable_type === Article::class) {
-            ArticleController::bustArticleCache($comment->commentable->slug);
-        } elseif ($comment->commentable_type === Question::class) {
-            QuestionController::bustQuestionCache($comment->commentable_id);
-        }
         $comment->delete();
         return back()->with('success', 'Comment deleted.');
     }

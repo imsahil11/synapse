@@ -35,7 +35,7 @@ class OnboardingController extends Controller
             'onboarded'  => true,
         ]);
 
-        $user->bustAuthCache(); // flush cached user so onboarded=true is seen immediately
+
 
         $user->subjects()->sync($validated['subjects']);
 

@@ -4,7 +4,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class Tag extends Model
 {
-    protected $fillable = ['name','slug','color'];
+    protected $fillable = ['name','slug'];
 
     public function articles()  { return $this->morphedByMany(Article::class, 'taggable'); }
     public function questions() { return $this->morphedByMany(Question::class, 'taggable'); }
@@ -15,9 +15,8 @@ class Tag extends Model
     {
         $slug = \Illuminate\Support\Str::slug($name);
         return static::firstOrCreate(['slug' => $slug], [
-            'name'  => $name,
-            'slug'  => $slug,
-            'color' => null,
+            'name' => $name,
+            'slug' => $slug,
         ]);
     }
 }

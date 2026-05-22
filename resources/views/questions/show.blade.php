@@ -74,14 +74,16 @@
                         <svg viewBox="0 0 20 20" width="20" fill="currentColor"><path d="M10 17L3 3h14L10 17z"/></svg>
                     </button>
                     {{-- Bookmark toggle --}}
-                    <div class="mt-2" x-data="{ saved: {{ $isBookmarked ? 'true' : 'false' }} }">
+                    <div class="mt-2" x-data="{ saved: {{ $isBookmarked ? 'true' : 'false' }}, busy: false }">
                         <button @click="
                             @auth
+                                if (busy) return;
+                                busy = true;
                                 fetch('{{ route('bookmarks.toggle') }}', {
                                     method: 'POST',
-                                    headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': '{{ csrf_token() }}' },
+                                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': '{{ csrf_token() }}' },
                                     body: JSON.stringify({ bookmarkable_type: 'question', bookmarkable_id: {{ $question->id }} })
-                                }).then(() => saved = !saved);
+                                }).then(r => r.json()).then(d => { saved = d.bookmarked; }).finally(() => busy = false);
                             @else
                                 $dispatch('open-auth', 'login')
                             @endauth
@@ -291,12 +293,20 @@
         @auth
         <form method="POST" action="{{ route('answers.store', $question->id) }}">
             @csrf
+
+            @if($errors->any())
+            <div class="mb-4 p-3 rounded-lg bg-rust/10 border border-rust/20 text-sm text-rust">
+                @foreach($errors->all() as $e)<p>{{ $e }}</p>@endforeach
+            </div>
+            @endif
+
             <textarea
                 name="content"
                 rows="10"
                 required
-                placeholder="Write a detailed, helpful answer. Use plain text — markdown formatting supported."
-                class="w-full rounded-xl border border-ink-200 dark:border-ink-700 bg-white dark:bg-ink-900 px-4 py-3 text-sm text-ink-800 dark:text-ink-200 font-mono focus:outline-none focus:ring-2 focus:ring-navy/50 resize-y mb-4"
+                minlength="10"
+                placeholder="Write a detailed, helpful answer. Minimum 10 characters."
+                class="w-full rounded-xl border {{ $errors->has('content') ? 'border-rust' : 'border-ink-200 dark:border-ink-700' }} bg-white dark:bg-ink-900 px-4 py-3 text-sm text-ink-800 dark:text-ink-200 font-mono focus:outline-none focus:ring-2 focus:ring-navy/50 resize-y mb-4"
             >{{ old('content') }}</textarea>
             <div class="flex items-center justify-between">
                 <p class="text-xs text-ink-400">Plain text · minimum 10 characters</p>

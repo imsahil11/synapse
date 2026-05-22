@@ -29,11 +29,15 @@ class EnsureOnboarded
             return $next($request);
         }
 
-        // un-onboarded users may only hit the onboarding flow itself,
-        // the username availability API (the onboarding form uses it),
-        // and auth/logout endpoints
+        // GET / HEAD requests are always allowed — the onboarding modal overlays
+        // the page automatically (via the layout), so the user sees the modal on
+        // top of whatever page they land on without needing a redirect.
+        if ($request->isMethod('GET') || $request->isMethod('HEAD')) {
+            return $next($request);
+        }
+
+        // Always allow the onboarding submission and supporting endpoints
         $allowed = [
-            'onboarding',
             'onboarding.store',
             'username.check',
             'logout',
@@ -45,11 +49,12 @@ class EnsureOnboarded
             return $next($request);
         }
 
-        // JSON / API requests get a 403 instead of a redirect (better for fetch calls)
+        // Block all other write actions (POST / PUT / PATCH / DELETE) from
+        // un-onboarded users. JSON / fetch calls get a 403; form submits redirect.
         if ($request->expectsJson()) {
-            return response()->json(['message' => 'Onboarding required.'], 403);
+            return response()->json(['message' => 'Please complete onboarding first.'], 403);
         }
 
-        return redirect()->route('onboarding');
+        return back()->with('error', 'Please complete your profile setup first.');
     }
 }

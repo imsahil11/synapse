@@ -51,7 +51,7 @@
 
             {{-- Actions --}}
             <div class="flex items-center gap-3 mt-4">
-                <a href="{{ $document->file_url }}" target="_blank" rel="noopener"
+                <a href="{{ route('documents.download', $document->id) }}"
                    class="btn-primary flex items-center gap-2 px-5 py-2.5 text-sm">
                     <svg viewBox="0 0 16 16" width="14" fill="currentColor"><path d="M.5 9.9a.5.5 0 0 1 .5.5v2.5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-2.5a.5.5 0 0 1 1 0v2.5a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2v-2.5a.5.5 0 0 1 .5-.5z"/><path d="M7.646 11.854a.5.5 0 0 0 .708 0l3-3a.5.5 0 0 0-.708-.708L8.5 10.293V1.5a.5.5 0 0 0-1 0v8.793L5.354 8.146a.5.5 0 1 0-.708.708l3 3z"/></svg>
                     Download
@@ -78,20 +78,23 @@
                 </div>
 
                 {{-- Bookmark toggle --}}
-                <div x-data="{ saved: {{ $isBookmarked ? 'true' : 'false' }} }">
+                <div x-data="{ saved: {{ $isBookmarked ? 'true' : 'false' }}, busy: false }">
                     <button @click="
                         @auth
+                            if (busy) return;
+                            busy = true;
                             fetch('{{ route('bookmarks.toggle') }}', {
                                 method: 'POST',
-                                headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': '{{ csrf_token() }}' },
+                                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': '{{ csrf_token() }}' },
                                 body: JSON.stringify({ bookmarkable_type: 'document', bookmarkable_id: {{ $document->id }} })
-                            }).then(() => saved = !saved);
+                            }).then(r => r.json()).then(d => { saved = d.bookmarked; }).finally(() => busy = false);
                         @else
                             $dispatch('open-auth', 'login')
                         @endauth
                         "
                         :class="saved ? 'border-navy text-navy' : ''"
-                        class="btn btn-outline text-sm px-4 py-2.5 flex items-center gap-1.5">
+                        :disabled="busy"
+                        class="btn btn-outline text-sm px-4 py-2.5 flex items-center gap-1.5 disabled:opacity-60">
                         <svg viewBox="0 0 16 16" width="13" :fill="saved ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="1"><path d="M2 2a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v13.5a.5.5 0 0 1-.777.416L8 13.101l-5.223 2.815A.5.5 0 0 1 2 15.5V2z"/></svg>
                         <span x-text="saved ? 'Saved' : 'Save'"></span>
                     </button>
@@ -109,30 +112,54 @@
             </div>
         </div>
 
-        {{-- PDF preview (inline if browser supports it) --}}
-        @if(strtolower($document->file_type) === 'pdf')
+        {{-- Document preview via Google Docs Viewer (supports pdf, doc, docx, ppt, pptx, xls, xlsx) --}}
+        @php
+            $previewableTypes = ['pdf','doc','docx','ppt','pptx','xls','xlsx'];
+            $canPreview = in_array(strtolower($document->file_type), $previewableTypes);
+            $previewUrl  = 'https://docs.google.com/viewer?url=' . urlencode($document->file_url) . '&embedded=true';
+        @endphp
+        @if($canPreview)
         <div class="card overflow-hidden">
-            <div class="px-4 py-3 border-b border-ink-100 dark:border-ink-800">
+            <div class="px-4 py-3 border-b border-ink-100 dark:border-ink-800 flex items-center justify-between">
                 <p class="text-xs font-semibold uppercase tracking-widest text-ink-400">Preview</p>
+                <a href="{{ route('documents.download', $document->id) }}"
+                   class="text-xs text-navy hover:underline">Download instead →</a>
             </div>
-            <div class="p-4">
+            <div style="height: 650px;">
                 <iframe
-                    src="{{ $document->file_url }}#toolbar=0&view=FitH"
-                    class="w-full rounded-lg"
-                    style="height: 600px; border: none;"
+                    src="{{ $previewUrl }}"
+                    class="w-full h-full"
+                    style="border: none;"
                     title="{{ $document->title }}"
+                    loading="lazy"
+                    allowfullscreen
                 ></iframe>
             </div>
         </div>
         @endif
 
-        {{-- Similar documents (placeholder) --}}
+        {{-- Similar documents --}}
+        @if($similarDocuments->isNotEmpty())
         <div class="card p-5">
-            <h3 class="text-sm font-semibold text-ink-800 dark:text-ink-200 mb-4">
-                You might also like
-            </h3>
-            <p class="text-sm text-ink-400 text-center py-4">More documents from this subject will appear here.</p>
+            <h3 class="text-sm font-semibold text-ink-800 dark:text-ink-200 mb-4">You might also like</h3>
+            <div class="space-y-3">
+                @foreach($similarDocuments as $sim)
+                @php
+                    $simIcons = ['pdf'=>['📄','bg-red-100 dark:bg-red-900/30'],'pptx'=>['📊','bg-orange-100 dark:bg-orange-900/30'],'ppt'=>['📊','bg-orange-100 dark:bg-orange-900/30'],'docx'=>['📝','bg-blue-100 dark:bg-blue-900/30'],'doc'=>['📝','bg-blue-100 dark:bg-blue-900/30'],'xlsx'=>['📈','bg-green-100 dark:bg-green-900/30'],'xls'=>['📈','bg-green-100 dark:bg-green-900/30']];
+                    [$si, $sb] = $simIcons[$sim->file_type] ?? ['📁','bg-ink-100 dark:bg-ink-800'];
+                @endphp
+                <a href="{{ route('documents.show', $sim->id) }}"
+                   class="flex items-center gap-3 p-3 rounded-lg hover:bg-ink-50 dark:hover:bg-ink-800/50 transition-colors group">
+                    <div class="w-9 h-9 rounded-lg {{ $sb }} flex items-center justify-center text-xl shrink-0">{{ $si }}</div>
+                    <div class="flex-1 min-w-0">
+                        <p class="text-sm font-medium text-ink-800 dark:text-ink-200 truncate group-hover:text-navy">{{ $sim->title }}</p>
+                        <p class="text-xs text-ink-400">{{ $sim->file_size_human }} · {{ $sim->downloads }} downloads</p>
+                    </div>
+                </a>
+                @endforeach
+            </div>
         </div>
+        @endif
     </div>
 
     {{-- Sidebar --}}

@@ -36,6 +36,7 @@ class Notification extends Model
     public static function notify(User $user, string $type, array $data): self
     {
         $notification = static::create([
+            'id'              => (string) Str::uuid(), // explicit so it works even when model events are suppressed (e.g. seeding)
             'type'            => $type,
             'notifiable_id'   => $user->id,
             'notifiable_type' => User::class,

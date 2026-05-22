@@ -93,12 +93,10 @@ class DocumentController extends Controller
             ->with('success', 'Document uploaded successfully!');
     }
 
-    // shows a single document and increments its download counter
+    // shows a single document detail page — does NOT count as a download
     public function show(Document $document)
     {
         $document->load(['user', 'subject', 'tags']);
-
-        $document->increment('downloads');
 
         $userVote = Auth::check()
             ? $document->votes()->where('user_id', Auth::id())->value('value')
@@ -108,7 +106,53 @@ class DocumentController extends Controller
             ? $document->bookmarks()->where('user_id', Auth::id())->exists()
             : false;
 
-        return view('documents.show', compact('document', 'userVote', 'isBookmarked'));
+        // similar docs from the same subject (excluding this one), up to 4
+        $similarDocuments = $document->subject_id
+            ? Document::with(['user', 'subject'])
+                ->where('subject_id', $document->subject_id)
+                ->where('id', '!=', $document->id)
+                ->orderByDesc('downloads')
+                ->limit(4)
+                ->get()
+            : collect();
+
+        return view('documents.show', compact('document', 'userVote', 'isBookmarked', 'similarDocuments'));
+    }
+
+    // proxy download — increments counter and streams the file with correct headers
+    // avoids the .tmp issue caused by Cloudinary raw URLs lacking proper Content-Type
+    public function download(Document $document)
+    {
+        $document->increment('downloads');
+
+        $ext      = strtolower($document->file_type);
+        $mimeMap  = [
+            'pdf'  => 'application/pdf',
+            'doc'  => 'application/msword',
+            'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'ppt'  => 'application/vnd.ms-powerpoint',
+            'pptx' => 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+            'xls'  => 'application/vnd.ms-excel',
+            'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'txt'  => 'text/plain',
+            'zip'  => 'application/zip',
+            'mp4'  => 'video/mp4',
+            'jpg'  => 'image/jpeg',
+            'jpeg' => 'image/jpeg',
+            'png'  => 'image/png',
+            'gif'  => 'image/gif',
+        ];
+        $mime     = $mimeMap[$ext] ?? 'application/octet-stream';
+        $filename = \Illuminate\Support\Str::slug($document->title) . '.' . $ext;
+
+        // Stream the file through Laravel so we control Content-Disposition & Content-Type
+        $fileContent = file_get_contents($document->file_url);
+
+        return response($fileContent, 200, [
+            'Content-Type'        => $mime,
+            'Content-Disposition' => 'attachment; filename="' . $filename . '"',
+            'Content-Length'      => strlen($fileContent),
+        ]);
     }
 
     // deletes the document from the DB and removes the file from Cloudinary

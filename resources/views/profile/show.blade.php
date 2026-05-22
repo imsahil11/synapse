@@ -72,11 +72,11 @@ $totalViews      = $articles->sum('views');
                     {{-- Action button — shrink-0 keeps it from collapsing --}}
                     <div class="shrink-0">
                         @if($isOwner)
-                            <a href="{{ route('profile.edit.settings') }}"
+                            <button type="button" @click="$dispatch('open-edit-profile')"
                                style="padding: 0 22px; height: 40px;" class="rounded-lg text-[13.5px] font-medium inline-flex items-center justify-center gap-2.5 border border-ink-200 dark:border-ink-800 text-ink-700 dark:text-ink-300 bg-white dark:bg-ink-900 hover:border-ink-300 dark:hover:border-ink-700 transition-colors whitespace-nowrap">
                                 <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
                                 Edit profile
-                            </a>
+                            </button>
                         @elseif(Auth::check())
                             <div x-data="{ following: {{ $isFollowing ? 'true' : 'false' }}, loading: false }">
                                 <button
@@ -115,7 +115,7 @@ $totalViews      = $articles->sum('views');
 
                 {{-- Meta line --}}
                 <div class="flex items-center gap-1.5 text-[13px] text-ink-500 dark:text-ink-400 mt-1 flex-wrap">
-                    <span class="font-mono text-ink-400 dark:text-ink-500">{{ '@'.$user->username }}</span>
+                    <span class="text-ink-400 dark:text-ink-500">{{ '@'.$user->username }}</span>
                     @if($user->department)
                     <span class="text-ink-300 dark:text-ink-700">·</span>
                     <span>{{ $user->department }}</span>
@@ -160,6 +160,21 @@ $totalViews      = $articles->sum('views');
             </div>
         </div>
     </div>
+
+    {{-- Success toast (profile update, password change, etc.) --}}
+    @php
+        $toastMsg = session('success') ?: (session('status') === 'password-updated' ? 'Password updated successfully.' : null);
+    @endphp
+    @if($toastMsg)
+    <div x-data="{ show: true }" x-show="show" x-transition
+         class="mb-4 flex items-center gap-3 p-4 rounded-xl bg-teal/10 border border-teal/20 text-sm text-teal font-medium">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5L20 7"/></svg>
+        {{ $toastMsg }}
+        <button @click="show = false" class="ml-auto text-teal/60 hover:text-teal transition-colors">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+    </div>
+    @endif
 
     {{-- ── Tab bar + content ─────────────────────────────────────────────────── --}}
     <div x-data="{ tab: 'articles' }">
@@ -377,4 +392,324 @@ $totalViews      = $articles->sum('views');
     </div>
 
 </div>
+
+@if($isOwner)
+@push('modals')
+{{-- ── Edit profile modal ─────────────────────────────────────────────────── --}}
+<div x-data="{
+         open: {{ ($errors->any() || $errors->updatePassword->any() || $errors->userDeletion->any()) ? 'true' : 'false' }},
+         tab: '{{ ($errors->updatePassword->any() || $errors->userDeletion->any()) ? 'security' : 'profile' }}',
+         previewUrl: @js($user->avatar),
+         newFileName: '',
+         hasUploadedAvatar: {{ $user->avatar ? 'true' : 'false' }},
+         username: @js(old('username', $user->username)),
+         usernameState: 'idle',
+         usernameMessage: '',
+         usernameTimer: null,
+         showDeleteConfirm: {{ $errors->userDeletion->any() ? 'true' : 'false' }},
+
+         onFileChange(event) {
+             const file = event.target.files[0];
+             if (!file) return;
+             if (file.size > 4 * 1024 * 1024) { alert('File too large. Max 4 MB.'); event.target.value = ''; return; }
+             this.newFileName  = file.name;
+             this.previewUrl   = URL.createObjectURL(file);
+             this.hasUploadedAvatar = true;
+         },
+
+         confirmRemove() {
+             if (!confirm('Remove your profile picture?')) return;
+             document.getElementById('modal-avatar-remove-form').submit();
+         },
+
+         checkUsername() {
+             this.username = this.username.toLowerCase().replace(/\s+/g, '');
+             this.usernameMessage = '';
+             clearTimeout(this.usernameTimer);
+             if (!this.username) { this.usernameState = 'idle'; return; }
+             if (this.username.length < 3) { this.usernameState = 'too_short'; this.usernameMessage = 'At least 3 characters'; return; }
+             if (!/^[a-z0-9_\.]+$/.test(this.username)) { this.usernameState = 'invalid'; this.usernameMessage = 'Letters, numbers, _ and . only'; return; }
+             this.usernameState = 'checking';
+             this.usernameTimer = setTimeout(async () => {
+                 try {
+                     const d = await (await fetch(`/api/username/check?username=${encodeURIComponent(this.username)}`, { headers: { 'Accept': 'application/json' } })).json();
+                     this.usernameState = d.reason;
+                     this.usernameMessage = { available: '✓ Available', taken: 'Already taken', reserved: 'That username is reserved', invalid: 'Letters, numbers, _ and . only', too_short: 'At least 3 characters', too_long: 'Max 30 characters' }[d.reason] || '';
+                 } catch(e) { this.usernameState = 'idle'; }
+             }, 350);
+         },
+     }"
+     @open-edit-profile.window="open = true; tab = 'profile'"
+     x-show="open"
+     x-cloak
+     style="position:fixed;inset:0;z-index:9999;"
+     @keydown.escape.window="open = false">
+
+    {{-- Backdrop --}}
+    <div style="position:absolute;inset:0;background:rgba(9,9,11,0.65);"
+         class="backdrop-blur-sm"
+         @click="open = false"></div>
+
+    {{-- Centering wrapper --}}
+    <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:1rem;pointer-events:none;">
+
+    {{-- Card --}}
+    <div style="pointer-events:auto;width:100%;max-width:32rem;max-height:calc(100dvh - 3rem);"
+         class="bg-white dark:bg-ink-900 rounded-2xl shadow-2xl ring-1 ring-ink-200 dark:ring-ink-700 overflow-hidden flex flex-col"
+         @click.stop>
+
+        {{-- Header --}}
+        <div class="flex items-center justify-between px-6 py-4 border-b border-ink-100 dark:border-ink-800 shrink-0">
+            <div class="flex items-center gap-1">
+                <button @click="tab = 'profile'"
+                        class="px-3 py-1 rounded-md text-[13px] font-medium transition-colors"
+                        :class="tab === 'profile' ? 'bg-ink-100 dark:bg-ink-800 text-ink-900 dark:text-ink-100' : 'text-ink-500 hover:text-ink-700 dark:hover:text-ink-300'">
+                    Profile
+                </button>
+                <button @click="tab = 'security'"
+                        class="px-3 py-1 rounded-md text-[13px] font-medium transition-colors"
+                        :class="tab === 'security' ? 'bg-ink-100 dark:bg-ink-800 text-ink-900 dark:text-ink-100' : 'text-ink-500 hover:text-ink-700 dark:hover:text-ink-300'">
+                    Security
+                </button>
+            </div>
+            <button type="button" @click="open = false"
+                    class="w-7 h-7 inline-flex items-center justify-center rounded text-ink-400 hover:text-ink-700 dark:hover:text-ink-200 hover:bg-ink-100 dark:hover:bg-ink-800 transition-colors">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+            </button>
+        </div>
+
+        {{-- Validation errors (profile tab) --}}
+        @if($errors->any() && !$errors->updatePassword->any() && !$errors->userDeletion->any())
+        <div class="mx-6 mt-4 p-3.5 rounded-xl bg-rust/10 border border-rust/20 text-sm text-rust space-y-0.5 shrink-0">
+            @foreach($errors->all() as $error)<p>• {{ $error }}</p>@endforeach
+        </div>
+        @endif
+
+        {{-- Modal body --}}
+        <div class="min-h-0 flex-1 overflow-y-auto scroll-thin">
+
+            {{-- ── PROFILE TAB ─────────────────────────────────────────────── --}}
+            <div x-show="tab === 'profile'">
+            <form method="POST" action="{{ route('profile.update.settings') }}" enctype="multipart/form-data"
+                  class="px-6 py-5 space-y-5">
+                @csrf
+                @method('PATCH')
+
+                {{-- Avatar --}}
+                <div>
+                    <p class="text-[11px] uppercase tracking-[0.08em] text-ink-500 font-medium mb-2.5">Profile picture</p>
+                    <div class="flex items-center gap-4">
+                        <div class="shrink-0">
+                            <template x-if="previewUrl">
+                                <img :src="previewUrl" style="width:72px;height:72px;"
+                                     class="rounded-full object-cover ring-2 ring-white dark:ring-ink-900 outline outline-1 outline-ink-200 dark:outline-ink-800 shadow">
+                            </template>
+                            <template x-if="!previewUrl">
+                                <div style="width:72px;height:72px;"
+                                     class="rounded-full bg-gradient-to-br from-navy via-teal to-navy/80 flex items-center justify-center ring-2 ring-white dark:ring-ink-900 outline outline-1 outline-ink-200 dark:outline-ink-800 shadow">
+                                    <span class="text-white text-[26px] font-semibold leading-none select-none">{{ strtoupper(substr($user->name, 0, 1)) }}</span>
+                                </div>
+                            </template>
+                        </div>
+                        <div class="flex-1 min-w-0">
+                            <p class="text-[11.5px] text-ink-500 dark:text-ink-400 mb-2.5">JPG, PNG, GIF or WebP · Max 4 MB</p>
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <label class="btn btn-outline cursor-pointer">
+                                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                                    <span x-text="previewUrl ? 'Change photo' : 'Upload photo'"></span>
+                                    <input type="file" name="avatar" accept="image/jpeg,image/png,image/gif,image/webp"
+                                           @change="onFileChange($event)" class="sr-only">
+                                </label>
+                                <template x-if="previewUrl && hasUploadedAvatar">
+                                    <button type="button" @click="confirmRemove()"
+                                            class="btn btn-outline text-rust hover:border-rust/40 hover:bg-rust/5 hover:text-rust">
+                                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-2 14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2L5 6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                                        Remove
+                                    </button>
+                                </template>
+                            </div>
+                            <p x-show="newFileName" class="text-[11px] text-ink-400 mt-1.5 truncate" x-text="newFileName"></p>
+                        </div>
+                    </div>
+                </div>
+
+                {{-- Name & Username --}}
+                <div class="grid sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-[11px] uppercase tracking-[0.08em] text-ink-500 font-medium mb-1.5">Full name</label>
+                        <input type="text" name="name" value="{{ old('name', $user->name) }}" required maxlength="100"
+                               class="w-full h-10 rounded-lg border border-ink-200 dark:border-ink-800 bg-white dark:bg-ink-900 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ink-900/20 dark:focus:ring-ink-50/20 transition-colors">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] uppercase tracking-[0.08em] text-ink-500 font-medium mb-1.5">Username</label>
+                        <div class="relative">
+                            <span class="absolute inset-y-0 left-3 flex items-center text-sm text-ink-400 pointer-events-none">@</span>
+                            <input type="text" name="username" required minlength="3" maxlength="30"
+                                   x-model="username" @input="checkUsername()"
+                                   class="w-full h-10 rounded-lg border bg-white dark:bg-ink-900 pl-7 pr-9 text-sm focus:outline-none focus:ring-2 transition-colors"
+                                   :class="usernameState === 'available' ? 'border-teal/60 focus:ring-teal/30' : (['taken','invalid','reserved','too_short','too_long'].includes(usernameState) ? 'border-rust/60 focus:ring-rust/30' : 'border-ink-200 dark:border-ink-800 focus:ring-ink-900/20')">
+                            <div class="absolute inset-y-0 right-3 flex items-center">
+                                <template x-if="usernameState === 'checking'">
+                                    <svg class="animate-spin text-ink-400" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+                                </template>
+                                <template x-if="usernameState === 'available'">
+                                    <svg class="text-teal" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5L20 7"/></svg>
+                                </template>
+                                <template x-if="['taken','invalid','reserved'].includes(usernameState)">
+                                    <svg class="text-rust" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+                                </template>
+                            </div>
+                        </div>
+                        <p class="text-[11px] mt-1 min-h-[14px]"
+                           :class="usernameState === 'available' ? 'text-teal' : (['idle','checking'].includes(usernameState) ? 'text-ink-400' : 'text-rust')"
+                           x-text="usernameMessage"></p>
+                    </div>
+                </div>
+
+                {{-- Bio --}}
+                <div>
+                    <label class="block text-[11px] uppercase tracking-[0.08em] text-ink-500 font-medium mb-1.5">Bio</label>
+                    <textarea name="bio" rows="3" maxlength="500"
+                              placeholder="Tell people about yourself…"
+                              class="w-full rounded-lg border border-ink-200 dark:border-ink-800 bg-white dark:bg-ink-900 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-ink-900/20 dark:focus:ring-ink-50/20 resize-none transition-colors">{{ old('bio', $user->bio) }}</textarea>
+                </div>
+
+                {{-- Year & Department --}}
+                <div class="grid sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-[11px] uppercase tracking-[0.08em] text-ink-500 font-medium mb-1.5">Year</label>
+                        <select name="year"
+                                class="w-full h-10 rounded-lg border border-ink-200 dark:border-ink-800 bg-white dark:bg-ink-900 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ink-900/20 dark:focus:ring-ink-50/20 transition-colors">
+                            <option value="">— Select —</option>
+                            @foreach(['1st','2nd','3rd','4th','Faculty','Alumni'] as $yr)
+                            <option value="{{ $yr }}" {{ old('year', $user->year) === $yr ? 'selected' : '' }}>
+                                {{ in_array($yr, ['Faculty','Alumni']) ? $yr : $yr.' Year' }}
+                            </option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-[11px] uppercase tracking-[0.08em] text-ink-500 font-medium mb-1.5">Department</label>
+                        <select name="department"
+                                class="w-full h-10 rounded-lg border border-ink-200 dark:border-ink-800 bg-white dark:bg-ink-900 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ink-900/20 dark:focus:ring-ink-50/20 transition-colors">
+                            <option value="">— Select —</option>
+                            @foreach(['Computer Science & Engineering','Information Technology','Electronics & Communication','Electrical Engineering','Mechanical Engineering','Civil Engineering','Chemical Engineering','Biotechnology','Mathematics & Computing','Other'] as $deptOpt)
+                            <option value="{{ $deptOpt }}" {{ old('department', $user->department) === $deptOpt ? 'selected' : '' }}>{{ $deptOpt }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                </div>
+
+                {{-- Footer --}}
+                <div class="flex justify-end pt-1 pb-1">
+                    <button type="submit" class="btn btn-primary h-9 px-5">Save changes</button>
+                </div>
+            </form>
+            </div>
+
+            {{-- ── SECURITY TAB ─────────────────────────────────────────────── --}}
+            <div x-show="tab === 'security'" class="px-6 py-5 space-y-6">
+
+                {{-- Change email --}}
+                <div>
+                    <p class="text-[11px] uppercase tracking-[0.08em] text-ink-500 font-medium mb-3">Email address</p>
+                    <form method="POST" action="{{ route('profile.update.settings') }}" class="space-y-3">
+                        @csrf @method('PATCH')
+                        {{-- send name/username along so the validator doesn't complain --}}
+                        <input type="hidden" name="name"     value="{{ $user->name }}">
+                        <input type="hidden" name="username" value="{{ $user->username }}">
+                        <input type="email" name="email" value="{{ old('email', $user->email) }}" required
+                               class="w-full h-10 rounded-lg border border-ink-200 dark:border-ink-800 bg-white dark:bg-ink-900 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ink-900/20 dark:focus:ring-ink-50/20 transition-colors"
+                               placeholder="your@email.com">
+                        <div class="flex justify-end">
+                            <button type="submit" class="btn btn-outline h-9 px-4 text-[13px]">Update email</button>
+                        </div>
+                    </form>
+                </div>
+
+                <div class="border-t border-ink-100 dark:border-ink-800"></div>
+
+                {{-- Change password --}}
+                <div>
+                    <p class="text-[11px] uppercase tracking-[0.08em] text-ink-500 font-medium mb-3">Change password</p>
+                    @if($errors->updatePassword->any())
+                    <div class="mb-3 p-3 rounded-xl bg-rust/10 border border-rust/20 text-sm text-rust space-y-0.5">
+                        @foreach($errors->updatePassword->all() as $error)<p>• {{ $error }}</p>@endforeach
+                    </div>
+                    @endif
+                    <form method="POST" action="{{ route('password.update') }}" class="space-y-3">
+                        @csrf @method('PUT')
+                        <input type="password" name="current_password"
+                               value="{{ old('current_password') }}"
+                               placeholder="Current password"
+                               class="w-full h-10 rounded-lg border border-ink-200 dark:border-ink-800 bg-white dark:bg-ink-900 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ink-900/20 dark:focus:ring-ink-50/20 transition-colors">
+                        <input type="password" name="password"
+                               placeholder="New password (min 8 chars)"
+                               class="w-full h-10 rounded-lg border border-ink-200 dark:border-ink-800 bg-white dark:bg-ink-900 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ink-900/20 dark:focus:ring-ink-50/20 transition-colors">
+                        <input type="password" name="password_confirmation"
+                               placeholder="Confirm new password"
+                               class="w-full h-10 rounded-lg border border-ink-200 dark:border-ink-800 bg-white dark:bg-ink-900 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ink-900/20 dark:focus:ring-ink-50/20 transition-colors">
+                        <div class="flex justify-end">
+                            <button type="submit" class="btn btn-outline h-9 px-4 text-[13px]">Change password</button>
+                        </div>
+                    </form>
+                </div>
+
+                <div class="border-t border-ink-100 dark:border-ink-800"></div>
+
+                {{-- Delete account --}}
+                <div>
+                    <p class="text-[11px] uppercase tracking-[0.08em] text-ink-500 font-medium mb-1">Danger zone</p>
+                    <p class="text-[12px] text-ink-500 dark:text-ink-400 mb-3">Permanently delete your account and all content. This cannot be undone.</p>
+
+                    <div x-show="!showDeleteConfirm">
+                        <button type="button" @click="showDeleteConfirm = true"
+                                class="inline-flex items-center gap-2 h-9 px-4 rounded-lg text-[13px] font-medium text-rust border border-rust/30 hover:bg-rust/5 transition-colors">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-2 14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2L5 6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                            Delete account
+                        </button>
+                    </div>
+
+                    <div x-show="showDeleteConfirm" class="rounded-xl border border-rust/25 bg-rust/5 p-4 space-y-3">
+                        <p class="text-[13px] font-medium text-rust">Enter your password to confirm</p>
+                        @if($errors->userDeletion->any())
+                        <div class="p-2.5 rounded-lg bg-rust/10 border border-rust/20 text-[12px] text-rust">
+                            @foreach($errors->userDeletion->all() as $error)<p>{{ $error }}</p>@endforeach
+                        </div>
+                        @endif
+                        <form method="POST" action="{{ route('profile.destroy') }}" class="space-y-3">
+                            @csrf @method('DELETE')
+                            <input type="password" name="password"
+                                   placeholder="Your password"
+                                   class="w-full h-10 rounded-lg border border-rust/30 bg-white dark:bg-ink-900 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-rust/20 transition-colors">
+                            <div class="flex items-center gap-2">
+                                <button type="button" @click="showDeleteConfirm = false"
+                                        class="text-[12px] text-ink-500 hover:text-ink-700 dark:hover:text-ink-300 transition-colors">
+                                    Cancel
+                                </button>
+                                <button type="submit"
+                                        class="ml-auto inline-flex items-center gap-1.5 h-9 px-4 rounded-lg text-[13px] font-medium bg-rust text-white hover:bg-rust/90 transition-colors">
+                                    Yes, permanently delete
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+
+                <div class="pb-2"></div>
+            </div>
+
+        </div>{{-- end scrollable body --}}
+    </div>
+    </div>{{-- end flex centering wrapper --}}
+</div>
+
+{{-- Hidden form for avatar removal — must live outside the main PATCH form --}}
+<form id="modal-avatar-remove-form" method="POST" action="{{ route('profile.avatar.remove') }}" class="hidden">
+    @csrf
+    @method('DELETE')
+</form>
+@endpush
+@endif
+
 </x-layouts.synapse>

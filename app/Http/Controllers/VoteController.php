@@ -42,16 +42,19 @@ class VoteController extends Controller
             'votable_id'   => $request->votable_id,
         ])->first();
 
-        $delta = 0;
+        $delta     = 0;
+        $finalVote = 0; // 0 = no vote after operation
 
         if ($existing) {
             if ($existing->value === (int) $request->value) {
-                // same vote again means the user wants to undo it
-                $delta = -$existing->value;
+                // same vote again → retract it
+                $delta     = -$existing->value;
+                $finalVote = 0;
                 $existing->delete();
             } else {
-                // user switched from up to down or vice versa
-                $delta = (int) $request->value - $existing->value;
+                // switched from up→down or down→up
+                $delta     = (int) $request->value - $existing->value;
+                $finalVote = (int) $request->value;
                 $existing->update(['value' => $request->value]);
             }
         } else {
@@ -61,7 +64,8 @@ class VoteController extends Controller
                 'votable_id'   => $request->votable_id,
                 'value'        => $request->value,
             ]);
-            $delta = (int) $request->value;
+            $delta     = (int) $request->value;
+            $finalVote = (int) $request->value;
         }
 
         $model->increment('vote_count', $delta);
@@ -72,7 +76,7 @@ class VoteController extends Controller
         if ($author && $author->id !== Auth::id()) {
             $repDelta = $delta > 0 ? ($delta * 10) : ($delta * 2);
             $author->increment('reputation', $repDelta);
-            $author->bustAuthCache(); // reputation changed, refresh cached user
+
 
             // notify the author when someone upvotes their content (skip downvotes to avoid spam)
             if ($delta > 0) {
@@ -96,7 +100,7 @@ class VoteController extends Controller
         $fresh = $model->fresh();
         return response()->json([
             'vote_count' => $fresh->vote_count,
-            'user_vote'  => $existing && !$existing->wasRecentlyCreated ? null : (int) $request->value,
+            'user_vote'  => $finalVote,
         ]);
     }
 }

@@ -10,20 +10,44 @@ class NotificationController extends Controller
 {
     // auth middleware applied in routes/web.php
 
-    // shows the full notifications list page
+    // shows the full notifications list page, or JSON for the notification panel
     public function index()
     {
         $notifications = Auth::user()
             ->notifications()
-            ->paginate(30);
+            ->latest()
+            ->limit(request()->expectsJson() ? 25 : 9999)
+            ->get();
 
-        // mark all as read when the user opens the page
+        // mark all as read when the user opens notifications
         Auth::user()
             ->notifications()
             ->whereNull('read_at')
             ->update(['read_at' => now()]);
 
         Cache::forget('notif.unread.'.Auth::id());
+
+        if (request()->expectsJson()) {
+            $icons = [
+                'answer_posted'   => '💬',
+                'answer_accepted' => '✅',
+                'vote_received'   => '👍',
+                'new_follower'    => '👤',
+                'badge_earned'    => '🏅',
+            ];
+            return response()->json([
+                'notifications' => $notifications->map(fn ($n) => [
+                    'id'      => $n->id,
+                    'icon'    => $icons[$n->type] ?? '🔔',
+                    'message' => $n->data['message'] ?? 'New notification',
+                    'link'    => $n->data['link'] ?? route('dashboard'),
+                    'unread'  => is_null($n->read_at),
+                    'time'    => $n->created_at->diffForHumans(),
+                ]),
+            ]);
+        }
+
+        $notifications = Auth::user()->notifications()->paginate(30);
 
         return view('notifications.index', compact('notifications'));
     }

@@ -2,57 +2,44 @@
 
 <div class="max-w-4xl mx-auto px-4 py-8">
 
-    {{-- Search box --}}
-    <form action="{{ route('search') }}" method="GET" class="mb-8">
-        <div class="flex gap-3">
-            <div class="flex-1 flex items-center gap-3 h-12 px-4 rounded-xl border border-ink-200 dark:border-ink-700 bg-white dark:bg-ink-900 focus-within:border-navy/50 transition-colors">
-                <svg viewBox="0 0 24 24" width="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-ink-400 shrink-0"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-                <input type="text" name="q" value="{{ $q ?? '' }}" placeholder="Search articles, questions, documents, people, tags…"
-                       class="flex-1 bg-transparent text-sm text-ink-900 dark:text-ink-100 placeholder-ink-400 outline-none"
-                       autofocus>
-            </div>
-            <button type="submit" class="btn-primary px-6 h-12 rounded-xl text-sm font-medium">Search</button>
-        </div>
-    </form>
-
-    @if(!isset($results))
-    {{-- Initial state before any search --}}
-    <div class="text-center py-16 text-ink-400">
-        <div class="text-4xl mb-3">🔍</div>
-        <p class="text-sm">Type something to search across all content</p>
+    {{-- Page header --}}
+    @if(!isset($results) || !$q)
+    <div class="text-center py-20 text-ink-400">
+        <svg class="mx-auto mb-4 text-ink-300" viewBox="0 0 24 24" width="40" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <p class="text-[15px] font-medium text-ink-500">Use the search bar above to find articles, questions, docs and people</p>
     </div>
 
     @elseif($results['total'] === 0)
-    <div class="text-center py-16">
-        <div class="text-4xl mb-3">😶</div>
-        <p class="font-medium text-ink-700 dark:text-ink-300">No results for "{{ $q }}"</p>
-        <p class="text-sm text-ink-400 mt-1">Try different keywords or check for typos</p>
+    <div class="text-center py-20">
+        <p class="text-[17px] font-semibold text-ink-800 dark:text-ink-200 mb-1">No results for "{{ $q }}"</p>
+        <p class="text-[13px] text-ink-400">Try different keywords or check for typos</p>
     </div>
 
     @else
-    <p class="text-sm text-ink-500 mb-6">{{ $results['total'] }} results for "<span class="font-medium text-ink-800 dark:text-ink-200">{{ $q }}</span>"</p>
+    <div class="mb-6">
+        <h1 class="text-[22px] font-semibold tracking-tight text-ink-950 dark:text-ink-50 leading-tight">Results for "{{ $q }}"</h1>
+        <p class="text-[13px] text-ink-500 mt-0.5">{{ $results['total'] }} {{ Str::plural('result', $results['total']) }}</p>
+    </div>
 
     <div class="space-y-8">
 
         {{-- Articles --}}
         @if($results['articles']->isNotEmpty())
         <section>
-            <h2 class="text-xs font-semibold uppercase tracking-widest text-ink-400 mb-3 flex items-center gap-2">
-                <span>📝</span> Articles ({{ $results['articles']->count() }})
-            </h2>
+            <h2 class="text-[11px] font-medium uppercase tracking-[0.08em] text-ink-500 mb-3">Articles · {{ $results['articles']->count() }}</h2>
             <div class="card divide-y divide-ink-100 dark:divide-ink-800">
                 @foreach($results['articles'] as $article)
-                <a href="{{ route('articles.show', $article->slug) }}" class="flex gap-4 p-4 hover:bg-ink-50/70 dark:hover:bg-ink-800/40 transition-colors">
+                <a href="{{ route('articles.show', $article->slug) }}" class="flex gap-4 p-4 hover:bg-ink-50 dark:hover:bg-ink-800/40 transition-colors group">
                     <div class="flex-1 min-w-0">
-                        <h3 class="font-medium text-ink-900 dark:text-ink-100 mb-0.5 hover:text-navy dark:hover:text-sky-400">{{ $article->title }}</h3>
+                        <h3 class="text-[14px] font-semibold text-ink-900 dark:text-ink-100 mb-0.5 group-hover:text-navy dark:group-hover:text-sky-400 transition-colors line-clamp-1">{{ $article->title }}</h3>
                         @if($article->excerpt)
-                            <p class="text-sm text-ink-500 line-clamp-1">{{ $article->excerpt }}</p>
+                            <p class="text-[12.5px] text-ink-500 line-clamp-1 mb-1">{{ $article->excerpt }}</p>
                         @endif
-                        <div class="flex items-center gap-2 text-xs text-ink-400 mt-1">
+                        <div class="flex items-center gap-2 text-[11.5px] text-ink-400 tabular-nums">
                             <span>{{ $article->user->name }}</span>
-                            <span>·</span>
+                            <span class="text-ink-300 dark:text-ink-700">·</span>
                             <span>{{ $article->vote_count }} votes</span>
-                            <span>·</span>
+                            <span class="text-ink-300 dark:text-ink-700">·</span>
                             <span>{{ number_format($article->views) }} views</span>
                         </div>
                     </div>
@@ -65,22 +52,20 @@
         {{-- Questions --}}
         @if($results['questions']->isNotEmpty())
         <section>
-            <h2 class="text-xs font-semibold uppercase tracking-widest text-ink-400 mb-3 flex items-center gap-2">
-                <span>❓</span> Questions ({{ $results['questions']->count() }})
-            </h2>
+            <h2 class="text-[11px] font-medium uppercase tracking-[0.08em] text-ink-500 mb-3">Questions · {{ $results['questions']->count() }}</h2>
             <div class="card divide-y divide-ink-100 dark:divide-ink-800">
                 @foreach($results['questions'] as $question)
-                <a href="{{ route('questions.show', $question->id) }}" class="flex gap-4 p-4 hover:bg-ink-50/70 dark:hover:bg-ink-800/40 transition-colors">
+                <a href="{{ route('questions.show', $question->id) }}" class="flex gap-4 p-4 hover:bg-ink-50 dark:hover:bg-ink-800/40 transition-colors group">
                     <div class="flex-1 min-w-0">
-                        <h3 class="font-medium text-ink-900 dark:text-ink-100 mb-0.5 hover:text-navy dark:hover:text-sky-400">{{ $question->title }}</h3>
-                        <div class="flex items-center gap-2 text-xs text-ink-400 mt-1">
+                        <h3 class="text-[14px] font-semibold text-ink-900 dark:text-ink-100 mb-0.5 group-hover:text-navy dark:group-hover:text-sky-400 transition-colors line-clamp-1">{{ $question->title }}</h3>
+                        <div class="flex items-center gap-2 text-[11.5px] text-ink-400 tabular-nums">
                             <span>{{ $question->user->name }}</span>
-                            <span>·</span>
+                            <span class="text-ink-300 dark:text-ink-700">·</span>
                             <span>{{ $question->vote_count }} votes</span>
-                            <span>·</span>
-                            <span>{{ $question->answers_count }} answers</span>
+                            <span class="text-ink-300 dark:text-ink-700">·</span>
+                            <span>{{ $question->answers_count }} {{ Str::plural('answer', $question->answers_count) }}</span>
                             @if($question->is_answered)
-                                <span class="chip bg-teal/10 text-teal text-[10px]">Answered</span>
+                                <span class="inline-flex items-center px-1.5 h-4 rounded-full text-[10px] font-semibold bg-teal/10 text-teal">Answered</span>
                             @endif
                         </div>
                     </div>
@@ -93,22 +78,20 @@
         {{-- Documents --}}
         @if($results['documents']->isNotEmpty())
         <section>
-            <h2 class="text-xs font-semibold uppercase tracking-widest text-ink-400 mb-3 flex items-center gap-2">
-                <span>📄</span> Documents ({{ $results['documents']->count() }})
-            </h2>
+            <h2 class="text-[11px] font-medium uppercase tracking-[0.08em] text-ink-500 mb-3">Documents · {{ $results['documents']->count() }}</h2>
             <div class="card divide-y divide-ink-100 dark:divide-ink-800">
                 @foreach($results['documents'] as $doc)
-                <a href="{{ route('documents.show', $doc->id) }}" class="flex gap-4 p-4 hover:bg-ink-50/70 dark:hover:bg-ink-800/40 transition-colors">
+                <a href="{{ route('documents.show', $doc->id) }}" class="flex gap-4 p-4 hover:bg-ink-50 dark:hover:bg-ink-800/40 transition-colors group">
                     <div class="flex-1 min-w-0">
-                        <h3 class="font-medium text-ink-900 dark:text-ink-100 mb-0.5">{{ $doc->title }}</h3>
+                        <h3 class="text-[14px] font-semibold text-ink-900 dark:text-ink-100 mb-0.5 group-hover:text-navy dark:group-hover:text-sky-400 transition-colors line-clamp-1">{{ $doc->title }}</h3>
                         @if($doc->description)
-                            <p class="text-sm text-ink-500 line-clamp-1">{{ $doc->description }}</p>
+                            <p class="text-[12.5px] text-ink-500 line-clamp-1 mb-1">{{ $doc->description }}</p>
                         @endif
-                        <div class="flex items-center gap-2 text-xs text-ink-400 mt-1">
-                            <span>{{ strtoupper($doc->file_type) }}</span>
-                            <span>·</span>
+                        <div class="flex items-center gap-2 text-[11.5px] text-ink-400 tabular-nums">
+                            <span class="uppercase text-[10.5px] font-semibold">{{ $doc->file_type }}</span>
+                            <span class="text-ink-300 dark:text-ink-700">·</span>
                             <span>{{ $doc->user->name }}</span>
-                            <span>·</span>
+                            <span class="text-ink-300 dark:text-ink-700">·</span>
                             <span>{{ number_format($doc->downloads) }} downloads</span>
                         </div>
                     </div>
@@ -121,22 +104,20 @@
         {{-- People --}}
         @if($results['users']->isNotEmpty())
         <section>
-            <h2 class="text-xs font-semibold uppercase tracking-widest text-ink-400 mb-3 flex items-center gap-2">
-                <span>👤</span> People ({{ $results['users']->count() }})
-            </h2>
+            <h2 class="text-[11px] font-medium uppercase tracking-[0.08em] text-ink-500 mb-3">People · {{ $results['users']->count() }}</h2>
             <div class="card divide-y divide-ink-100 dark:divide-ink-800">
                 @foreach($results['users'] as $person)
-                <a href="{{ route('profile.show', $person->username ?? $person->id) }}" class="flex items-center gap-3 p-4 hover:bg-ink-50/70 dark:hover:bg-ink-800/40 transition-colors">
+                <a href="{{ route('profile.show', $person->username ?? $person->id) }}" class="flex items-center gap-3 p-4 hover:bg-ink-50 dark:hover:bg-ink-800/40 transition-colors">
                     @if($person->avatar)
-                        <img src="{{ $person->avatar }}" class="w-10 h-10 rounded-full object-cover shrink-0" alt="">
+                        <img src="{{ $person->avatar }}" class="w-9 h-9 rounded-full object-cover shrink-0" alt="">
                     @else
-                        <div class="w-10 h-10 rounded-full bg-gradient-to-br from-navy to-teal flex items-center justify-center text-white text-sm font-bold shrink-0 select-none">
+                        <div class="w-9 h-9 rounded-full bg-gradient-to-br from-navy to-teal flex items-center justify-center text-white text-sm font-semibold shrink-0 select-none">
                             {{ $person->avatar_initials }}
                         </div>
                     @endif
                     <div>
-                        <p class="font-medium text-ink-900 dark:text-ink-100 text-sm">{{ $person->name }}</p>
-                        <p class="text-xs text-ink-400">@{{ $person->username }} · {{ number_format($person->reputation) }} rep</p>
+                        <p class="text-[13.5px] font-semibold text-ink-900 dark:text-ink-100">{{ $person->name }}</p>
+                        <p class="text-[11.5px] text-ink-400">{{ '@'.$person->username }} · {{ number_format($person->reputation) }} rep</p>
                     </div>
                 </a>
                 @endforeach
@@ -147,13 +128,11 @@
         {{-- Tags --}}
         @if($results['tags']->isNotEmpty())
         <section>
-            <h2 class="text-xs font-semibold uppercase tracking-widest text-ink-400 mb-3 flex items-center gap-2">
-                <span>🏷️</span> Tags ({{ $results['tags']->count() }})
-            </h2>
+            <h2 class="text-[11px] font-medium uppercase tracking-[0.08em] text-ink-500 mb-3">Tags · {{ $results['tags']->count() }}</h2>
             <div class="flex flex-wrap gap-2">
                 @foreach($results['tags'] as $tag)
                 <a href="{{ route('articles.index', ['search' => $tag->name]) }}"
-                   class="chip hover:bg-navy/10 hover:text-navy dark:hover:text-sky-400 transition-colors text-sm px-3 py-1.5">
+                   class="chip hover:border-ink-400 dark:hover:border-ink-600 transition-colors">
                     {{ $tag->name }}
                 </a>
                 @endforeach

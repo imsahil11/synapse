@@ -7,7 +7,6 @@ use App\Models\Subject;
 use App\Models\Tag;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 
 class ArticleController extends Controller
@@ -107,12 +106,6 @@ class ArticleController extends Controller
         return view('articles.show', compact('article', 'userVote', 'isBookmarked'));
     }
 
-    // call after any write to an article — clears its show-page cache
-    public static function bustArticleCache(string $slug): void
-    {
-        Cache::forget("article.show.{$slug}");
-    }
-
     // loads the editor pre-filled with the existing article data
     public function edit(string $slug)
     {
@@ -149,7 +142,6 @@ class ArticleController extends Controller
         ]);
 
         $this->syncTags($article, $request->tags);
-        self::bustArticleCache($article->slug);
 
         return redirect()->route('articles.show', $article->slug)
             ->with('success', $status === 'published' ? 'Article published!' : 'Draft saved.');
@@ -159,7 +151,6 @@ class ArticleController extends Controller
     public function destroy(string $slug)
     {
         $article = Article::where('slug', $slug)->where('user_id', Auth::id())->firstOrFail();
-        self::bustArticleCache($slug);
         $article->delete();
         return redirect()->route('articles.index')->with('success', 'Article deleted.');
     }

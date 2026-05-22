@@ -2,31 +2,76 @@
 // pull all subjects for the left rail nav (cached 1 hour)
 $subjects = \App\Models\Subject::cached();
 
-$feedArticles  = \App\Models\Article::with(['user','subject','tags'])
-    ->published()
-    ->orderByDesc('published_at')
-    ->limit(3)
-    ->get();
+// ── Tab & Pagination ──────────────────────────────────────────────────────────
+$tab  = in_array(request('tab'), ['latest','trending','top-week','unanswered'])
+        ? request('tab') : 'latest';
+$page = max(1, (int) request('page', 1));
 
-$feedQuestions = \App\Models\Question::with(['user','subject','tags',
-        'answers' => fn($q) => $q->with('user')->orderByDesc('is_accepted')->orderByDesc('vote_count')->limit(3)
-    ])
-    ->withCount('answers')
-    ->orderByDesc('vote_count')
-    ->limit(3)
-    ->get();
+$questionEagerLoads = [
+    'user', 'subject', 'tags',
+    'answers' => fn($q) => $q->with('user')
+        ->orderByDesc('is_accepted')
+        ->orderByDesc('vote_count')
+        ->limit(3),
+];
 
-$feedDocuments = \App\Models\Document::with(['user','subject','tags'])
-    ->orderByDesc('created_at')
-    ->limit(2)
-    ->get();
+// ── Build feed based on active tab ───────────────────────────────────────────
+$paginator = null;
 
-$feed = collect()
-    ->concat($feedArticles->map(fn($a) => ['type' => 'article',  'item' => $a, 'ts' => $a->published_at]))
-    ->concat($feedQuestions->map(fn($q) => ['type' => 'question', 'item' => $q, 'ts' => $q->created_at]))
-    ->concat($feedDocuments->map(fn($d) => ['type' => 'document', 'item' => $d, 'ts' => $d->created_at]))
-    ->sortByDesc('ts')
-    ->values();
+if ($tab === 'unanswered') {
+    // Only unanswered questions — true paginator
+    $feedArticles  = collect();
+    $feedDocuments = collect();
+    $paginatedFeed = \App\Models\Question::with($questionEagerLoads)
+        ->withCount('answers')
+        ->where('is_answered', false)
+        ->orderByDesc('created_at')
+        ->paginate(15);
+    $feedQuestions = $paginatedFeed->getCollection();
+    $paginator     = $paginatedFeed;
+    $feed = $feedQuestions
+        ->map(fn($q) => ['type' => 'question', 'item' => $q, 'ts' => $q->created_at])
+        ->values();
+} else {
+    // Mixed feed — offset per content type
+    $typeLimit  = 8;
+    $typeOffset = ($page - 1) * $typeLimit;
+
+    $articleQ  = \App\Models\Article::with(['user','subject','tags'])->published();
+    $questionQ = \App\Models\Question::with($questionEagerLoads)->withCount('answers');
+    $docQ      = \App\Models\Document::with(['user','subject','tags']);
+
+    if ($tab === 'top-week') {
+        $cutoff = now()->subDays(7);
+        $articleQ->where('published_at', '>=', $cutoff)->orderByDesc('vote_count');
+        $questionQ->where('created_at',  '>=', $cutoff)->orderByDesc('vote_count');
+        $docQ->where('created_at',       '>=', $cutoff)->orderByDesc('vote_count');
+    } elseif ($tab === 'trending') {
+        $articleQ->orderByDesc('vote_count');
+        $questionQ->orderByDesc('vote_count');
+        $docQ->orderByDesc('vote_count');
+    } else { // latest (default)
+        $articleQ->orderByDesc('published_at');
+        $questionQ->orderByDesc('created_at');
+        $docQ->orderByDesc('created_at');
+    }
+
+    $feedArticles  = $articleQ->limit($typeLimit)->offset($typeOffset)->get();
+    $feedQuestions = $questionQ->limit($typeLimit)->offset($typeOffset)->get();
+    $feedDocuments = $docQ->limit(4)->offset(($page - 1) * 4)->get();
+
+    $feed = collect()
+        ->concat($feedArticles->map(fn($a) => ['type' => 'article',  'item' => $a, 'ts' => $a->published_at ?? $a->created_at]))
+        ->concat($feedQuestions->map(fn($q) => ['type' => 'question', 'item' => $q, 'ts' => $q->created_at]))
+        ->concat($feedDocuments->map(fn($d) => ['type' => 'document', 'item' => $d, 'ts' => $d->created_at]))
+        ->sortByDesc('ts')
+        ->values();
+
+    // We have more pages if we got a full batch from any type
+    $hasMorePages = $feedArticles->count() === $typeLimit
+                 || $feedQuestions->count() === $typeLimit
+                 || $feedDocuments->count() === 4;
+}
 
 $trendingQuestions = \App\Models\Question::with('subject')
     ->where('created_at', '>=', now()->subDays(7))
@@ -59,6 +104,45 @@ $unanswered = \App\Models\Question::where('is_answered', false)
     ->limit(3)
     ->pluck('title');
 
+// seed vote + bookmark state for authenticated users so buttons persist across refreshes
+$welcomeArticleVotes      = collect();
+$welcomeQuestionVotes     = collect();
+$welcomeArticleBookmarks  = collect();
+$welcomeQuestionBookmarks = collect();
+$welcomeDocumentBookmarks = collect();
+if (\Illuminate\Support\Facades\Auth::check()) {
+    $uid  = \Illuminate\Support\Facades\Auth::id();
+    $aIds = $feedArticles->pluck('id');
+    $qIds = $feedQuestions->pluck('id');
+    $dIds = $feedDocuments->pluck('id');
+    if ($aIds->isNotEmpty()) {
+        $welcomeArticleVotes = \App\Models\Vote::where('user_id', $uid)
+            ->where('votable_type', \App\Models\Article::class)
+            ->whereIn('votable_id', $aIds)
+            ->pluck('value', 'votable_id');
+        $welcomeArticleBookmarks = \App\Models\Bookmark::where('user_id', $uid)
+            ->where('bookmarkable_type', \App\Models\Article::class)
+            ->whereIn('bookmarkable_id', $aIds)
+            ->pluck('bookmarkable_id');
+    }
+    if ($qIds->isNotEmpty()) {
+        $welcomeQuestionVotes = \App\Models\Vote::where('user_id', $uid)
+            ->where('votable_type', \App\Models\Question::class)
+            ->whereIn('votable_id', $qIds)
+            ->pluck('value', 'votable_id');
+        $welcomeQuestionBookmarks = \App\Models\Bookmark::where('user_id', $uid)
+            ->where('bookmarkable_type', \App\Models\Question::class)
+            ->whereIn('bookmarkable_id', $qIds)
+            ->pluck('bookmarkable_id');
+    }
+    if ($dIds->isNotEmpty()) {
+        $welcomeDocumentBookmarks = \App\Models\Bookmark::where('user_id', $uid)
+            ->where('bookmarkable_type', \App\Models\Document::class)
+            ->whereIn('bookmarkable_id', $dIds)
+            ->pluck('bookmarkable_id');
+    }
+}
+
 // real counts for the stats widget
 $statsArticles  = \App\Models\Article::published()->count();
 $statsQuestions = \App\Models\Question::count();
@@ -87,12 +171,12 @@ $deptColor = fn($code) => [
             <nav class="space-y-0.5">
                 @php
                     $navItems = [
-                        ['Home',      '/',          true],
-                        ['Articles',  '/articles',  false],
-                        ['Q & A',     '/questions', false],
-                        ['Documents', '/documents', false],
-                        ['People',    '#',          false],
-                        ['Bookmarks', '#',          false],
+                        ['Home',      '/',            true],
+                        ['Articles',  '/articles',    false],
+                        ['Q & A',     '/questions',   false],
+                        ['Documents', '/documents',   false],
+                        ['People',    '/people',      false],
+                        ['Bookmarks', '/bookmarks',   false],
                     ];
                 @endphp
                 @foreach($navItems as [$label, $href, $active])
@@ -143,11 +227,20 @@ $deptColor = fn($code) => [
         <div class="sticky top-12 z-20 bg-ink-50/95 dark:bg-ink-950/95 backdrop-blur border-b border-ink-200 dark:border-ink-800 -mx-2 px-2">
             <div class="flex items-center justify-between">
                 <nav class="flex items-center gap-1">
-                    @foreach(['Latest' => true, 'Top this week' => false, 'Trending' => false, 'Unanswered' => false] as $tab => $active)
-                    <a href="{{ $active ? '/' : '#' }}"
-                       class="relative h-11 inline-flex items-center px-3 text-[13px] rounded-md {{ $active ? 'text-ink-950 dark:text-ink-50 font-medium' : 'text-ink-500 hover:text-ink-800 dark:hover:text-ink-200 transition-colors' }}">
-                        {{ $tab }}
-                        @if($active)
+                    @php
+                        $tabDefs = [
+                            'latest'     => 'Latest',
+                            'top-week'   => 'Top this week',
+                            'trending'   => 'Trending',
+                            'unanswered' => 'Unanswered',
+                        ];
+                    @endphp
+                    @foreach($tabDefs as $tabKey => $tabLabel)
+                    @php $isActive = $tab === $tabKey; @endphp
+                    <a href="{{ url('/') . '?tab=' . $tabKey }}"
+                       class="relative h-11 inline-flex items-center px-3 text-[13px] rounded-md {{ $isActive ? 'text-ink-950 dark:text-ink-50 font-medium' : 'text-ink-500 hover:text-ink-800 dark:hover:text-ink-200 transition-colors' }}">
+                        {{ $tabLabel }}
+                        @if($isActive)
                         <span class="absolute bottom-0 left-3 right-3 h-[2px] bg-ink-950 dark:bg-ink-50 rounded-t-full"></span>
                         @endif
                     </a>
@@ -155,22 +248,37 @@ $deptColor = fn($code) => [
                 </nav>
                 <div class="flex items-center gap-1.5">
                     @auth
-                    <a href="/questions/ask" class="btn btn-ghost text-xs h-7 gap-1.5">
-                        <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.12 2.59-2.716 2.934C11.226 13 11 13.466 11 14v1m0 4h.01"/></svg>
-                        Ask
-                    </a>
-                    <a href="/articles/create" class="btn btn-primary text-xs h-7 gap-1.5">
-                        <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
-                        Post
-                    </a>
+                    <div x-data="{ open: false }" class="relative" @click.outside="open = false">
+                        <button @click="open = !open" class="btn btn-primary text-xs h-7 gap-1.5">
+                            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+                            Create
+                            <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" :class="open ? 'rotate-180' : ''" class="transition-transform"><path d="m6 9 6 6 6-6"/></svg>
+                        </button>
+                        <div x-show="open" x-cloak x-transition:enter="transition ease-out duration-100" x-transition:enter-start="opacity-0 scale-95" x-transition:enter-end="opacity-100 scale-100"
+                             class="absolute right-0 top-full mt-1 w-44 rounded-xl border border-ink-200 dark:border-ink-800 bg-white dark:bg-ink-900 shadow-xl z-50 py-1 overflow-hidden">
+                            <a href="{{ route('articles.create') }}" class="flex items-center gap-2.5 px-3 py-2 text-[12.5px] text-ink-700 dark:text-ink-300 hover:bg-ink-50 dark:hover:bg-ink-800 transition-colors">
+                                <svg viewBox="0 0 20 20" width="14" fill="currentColor" class="text-navy shrink-0"><path d="M13.586 3.586a2 2 0 1 1 2.828 2.828l-.793.793-2.828-2.828.793-.793zM11.379 5.793L3 14.172V17h2.828l8.38-8.379-2.83-2.828z"/></svg>
+                                Article
+                            </a>
+                            <a href="{{ route('questions.create') }}" class="flex items-center gap-2.5 px-3 py-2 text-[12.5px] text-ink-700 dark:text-ink-300 hover:bg-ink-50 dark:hover:bg-ink-800 transition-colors">
+                                <svg viewBox="0 0 20 20" width="14" fill="currentColor" class="text-[#7C3AED] shrink-0"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0zm-8-3a1 1 0 0 0-.867.5 1 1 0 1 1-1.731-1A3 3 0 0 1 13 10a3 3 0 0 1-2 2.83V13a1 1 0 1 1-2 0v-1a1 1 0 0 1 1-1 1 1 0 1 0 0-2 1 1 0 0 0-1 1 1 1 0 1 1-2 0 3 3 0 0 1 3-3zm0 7a1 1 0 1 0 0-2 1 1 0 0 0 0 2z" clip-rule="evenodd"/></svg>
+                                Question
+                            </a>
+                            <a href="{{ route('documents.create') }}" class="flex items-center gap-2.5 px-3 py-2 text-[12.5px] text-ink-700 dark:text-ink-300 hover:bg-ink-50 dark:hover:bg-ink-800 transition-colors">
+                                <svg viewBox="0 0 20 20" width="14" fill="currentColor" class="text-teal shrink-0"><path fill-rule="evenodd" d="M3 17a1 1 0 0 1 1-1h12a1 1 0 1 1 0 2H4a1 1 0 0 1-1-1zM6.293 6.707a1 1 0 0 1 0-1.414l3-3a1 1 0 0 1 1.414 0l3 3a1 1 0 0 1-1.414 1.414L11 5.414V13a1 1 0 1 1-2 0V5.414L7.707 6.707a1 1 0 0 1-1.414 0z" clip-rule="evenodd"/></svg>
+                                Document
+                            </a>
+                            <div class="my-1 border-t border-ink-100 dark:border-ink-800"></div>
+                            <a href="{{ route('polls.create') }}" class="flex items-center gap-2.5 px-3 py-2 text-[12.5px] text-ink-700 dark:text-ink-300 hover:bg-ink-50 dark:hover:bg-ink-800 transition-colors">
+                                <svg viewBox="0 0 20 20" width="14" fill="currentColor" class="text-[#A16207] shrink-0"><path d="M2 11a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-5zm6-4a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V7zm6-3a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1V4z"/></svg>
+                                Poll
+                            </a>
+                        </div>
+                    </div>
                     @else
-                    <button @click="$dispatch('open-auth','login')" class="btn btn-ghost text-xs h-7 gap-1.5">
-                        <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.12 2.59-2.716 2.934C11.226 13 11 13.466 11 14v1m0 4h.01"/></svg>
-                        Ask
-                    </button>
-                    <button @click="$dispatch('open-auth','login')" class="btn btn-primary text-xs h-7 gap-1.5">
+                    <button @click="$dispatch('open-auth','register')" class="btn btn-primary text-xs h-7 gap-1.5">
                         <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
-                        Post
+                        Create
                     </button>
                     @endauth
                 </div>
@@ -208,16 +316,15 @@ $deptColor = fn($code) => [
                 <div class="p-4" x-data="{
                         expanded: false,
                         votes: {{ $item->vote_count }},
-                        userVote: 0,
+                        userVote: {{ (int)($welcomeQuestionVotes->get($item->id) ?? 0) }},
                         async cast(value) {
                             const prev = this.userVote;
                             const next = (prev === value) ? 0 : value;
-                            // optimistic update
                             this.votes += (next - prev);
                             this.userVote = next;
                             const result = await window.synapse.castVote('question', {{ $item->id }}, value);
                             if (!result) { this.userVote = prev; this.votes -= (next - prev); }
-                            else if (typeof result.vote_count === 'number') { this.votes = result.vote_count; }
+                            else if (result) { this.votes = result.vote_count; this.userVote = result.user_vote ?? next; }
                         }
                     }">
 
@@ -386,10 +493,24 @@ $deptColor = fn($code) => [
                             Write an answer
                         </button>
                         @endauth
-                        <button @click="{{ Auth::check() ? '' : '$dispatch(\'open-auth\',\'login\')' }}"
-                                class="inline-flex items-center justify-center w-7 h-7 rounded-md hover:bg-ink-100 dark:hover:bg-ink-900 transition-colors ml-auto">
-                            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m19 21-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
-                        </button>
+                        <div x-data="{ saved: {{ $welcomeQuestionBookmarks->contains($item->id) ? 'true' : 'false' }} }">
+                            <button @click="
+                                @auth
+                                    fetch('{{ route('bookmarks.toggle') }}', {
+                                        method: 'POST',
+                                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': '{{ csrf_token() }}' },
+                                        body: JSON.stringify({ bookmarkable_type: 'question', bookmarkable_id: {{ $item->id }} })
+                                    }).then(r => r.json()).then(d => { saved = d.bookmarked; });
+                                @else
+                                    $dispatch('open-auth', 'login')
+                                @endauth
+                                "
+                                :class="saved ? 'text-navy bg-navy/10' : 'text-ink-400 hover:bg-ink-100 dark:hover:bg-ink-900'"
+                                :title="saved ? 'Remove bookmark' : 'Bookmark'"
+                                class="inline-flex items-center justify-center w-7 h-7 rounded-md transition-colors ml-auto">
+                                <svg viewBox="0 0 24 24" width="12" height="12" :fill="saved ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m19 21-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+                            </button>
+                        </div>
                     </div>
                 </div>
 
@@ -397,7 +518,7 @@ $deptColor = fn($code) => [
                 {{-- article card --}}
                 <div class="p-4" x-data="{
                         votes: {{ $item->vote_count }},
-                        userVote: 0,
+                        userVote: {{ (int)($welcomeArticleVotes->get($item->id) ?? 0) }},
                         async cast(value) {
                             const prev = this.userVote;
                             const next = (prev === value) ? 0 : value;
@@ -405,7 +526,7 @@ $deptColor = fn($code) => [
                             this.userVote = next;
                             const result = await window.synapse.castVote('article', {{ $item->id }}, value);
                             if (!result) { this.userVote = prev; this.votes -= (next - prev); }
-                            else if (typeof result.vote_count === 'number') { this.votes = result.vote_count; }
+                            else if (result) { this.votes = result.vote_count; this.userVote = result.user_vote ?? next; }
                         }
                     }">
                     <div class="flex items-start gap-3">
@@ -466,10 +587,24 @@ $deptColor = fn($code) => [
                                     <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
                                     Comment
                                 </button>
-                                <button @click="{{ Auth::check() ? '' : '$dispatch(\'open-auth\',\'login\')' }}"
-                                        class="inline-flex items-center justify-center w-7 h-7 rounded-md text-ink-400 hover:bg-ink-100 dark:hover:bg-ink-900 transition-colors ml-auto">
-                                    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m19 21-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
-                                </button>
+                                <div x-data="{ saved: {{ $welcomeArticleBookmarks->contains($item->id) ? 'true' : 'false' }} }">
+                                    <button @click="
+                                        @auth
+                                            fetch('{{ route('bookmarks.toggle') }}', {
+                                                method: 'POST',
+                                                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': '{{ csrf_token() }}' },
+                                                body: JSON.stringify({ bookmarkable_type: 'article', bookmarkable_id: {{ $item->id }} })
+                                            }).then(r => r.json()).then(d => { saved = d.bookmarked; });
+                                        @else
+                                            $dispatch('open-auth', 'login')
+                                        @endauth
+                                        "
+                                        :class="saved ? 'text-navy bg-navy/10' : 'text-ink-400 hover:bg-ink-100 dark:hover:bg-ink-900'"
+                                        :title="saved ? 'Remove bookmark' : 'Bookmark'"
+                                        class="inline-flex items-center justify-center w-7 h-7 rounded-md transition-colors ml-auto">
+                                        <svg viewBox="0 0 24 24" width="12" height="12" :fill="saved ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m19 21-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+                                    </button>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -536,10 +671,24 @@ $deptColor = fn($code) => [
                                     <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                                     Download
                                 </a>
-                                <button @click="{{ Auth::check() ? '' : '$dispatch(\'open-auth\',\'login\')' }}"
-                                        class="inline-flex items-center justify-center w-7 h-7 rounded-md text-ink-400 hover:bg-ink-100 dark:hover:bg-ink-900 transition-colors ml-auto">
-                                    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m19 21-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
-                                </button>
+                                <div x-data="{ saved: {{ $welcomeDocumentBookmarks->contains($item->id) ? 'true' : 'false' }} }">
+                                    <button @click="
+                                        @auth
+                                            fetch('{{ route('bookmarks.toggle') }}', {
+                                                method: 'POST',
+                                                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': '{{ csrf_token() }}' },
+                                                body: JSON.stringify({ bookmarkable_type: 'document', bookmarkable_id: {{ $item->id }} })
+                                            }).then(r => r.json()).then(d => { saved = d.bookmarked; });
+                                        @else
+                                            $dispatch('open-auth', 'login')
+                                        @endauth
+                                        "
+                                        :class="saved ? 'text-navy bg-navy/10' : 'text-ink-400 hover:bg-ink-100 dark:hover:bg-ink-900'"
+                                        :title="saved ? 'Remove bookmark' : 'Bookmark'"
+                                        class="inline-flex items-center justify-center w-7 h-7 rounded-md transition-colors ml-auto">
+                                        <svg viewBox="0 0 24 24" width="12" height="12" :fill="saved ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m19 21-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+                                    </button>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -561,6 +710,29 @@ $deptColor = fn($code) => [
                 </div>
             </div>
             @endguest
+
+            {{-- Pagination --}}
+            @if($paginator)
+            <div class="pt-2">{{ $paginator->appends(['tab' => $tab])->links() }}</div>
+            @elseif(!$feed->isEmpty())
+            <div class="flex items-center justify-between pt-4 pb-2 px-1">
+                @if($page > 1)
+                <a href="{{ url('/') . '?' . http_build_query(['tab' => $tab, 'page' => $page - 1]) }}"
+                   class="inline-flex items-center gap-1.5 h-8 px-4 rounded-lg border border-ink-200 dark:border-ink-700 text-sm text-ink-600 dark:text-ink-400 hover:bg-ink-100 dark:hover:bg-ink-800 transition-colors font-medium">
+                    ← Previous
+                </a>
+                @else
+                <span></span>
+                @endif
+                @if(!empty($hasMorePages) && $hasMorePages)
+                <a href="{{ url('/') . '?' . http_build_query(['tab' => $tab, 'page' => $page + 1]) }}"
+                   class="inline-flex items-center gap-1.5 h-8 px-4 rounded-lg bg-navy text-white text-sm font-medium hover:bg-navy/90 transition-colors">
+                    Next →
+                </a>
+                @endif
+            </div>
+            @endif
+
         </div>
     </section>
 
